@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+:root {
+  /* Ink surfaces — deep navy-black, never pure #000 */
+  --ink: #0a0e13;
+  --ink-raised: #12181f;
+  --ink-line: #232b35;
+
+  /* Text */
+  --foreground: #e7ebef;
+  --muted: #8b96a3;
+
+  /* Evidence accent — a scan-line cyan, deliberately distinct in hue from
+     every verdict color below so it never gets confused with a verdict */
+  --accent: #2fc9e8;
+  --accent-dim: #1c7d91;
+
+  /* Verdict colors — reserved exclusively for verdict communication.
+     Never reused decoratively elsewhere in the UI. */
+  --verdict-safe: #34d399;
+  --verdict-caution: #f5a524;
+  --verdict-danger: #f4425f;
+}
+
+@theme inline {
+  --color-background: var(--ink);
+  --color-foreground: var(--foreground);
+  --color-ink-raised: var(--ink-raised);
+  --color-ink-line: var(--ink-line);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-dim: var(--accent-dim);
+  --color-verdict-safe: var(--verdict-safe);
+  --color-verdict-caution: var(--verdict-caution);
+  --color-verdict-danger: var(--verdict-danger);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+}
+
+body {
+  background: var(--ink);
+  color: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+@keyframes scan-sweep {
+  0% { transform: translateY(-100%); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(2200%); opacity: 0; }
+}
+
+.scan-sweep {
+  animation: scan-sweep 3.2s ease-in-out 0.4s 1;
+}
