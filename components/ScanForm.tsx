@@ -13,6 +13,11 @@ type ScanResponse = {
     hasDelegatecall: boolean;
     ownerAddress: string | null;
   };
+  receipt: {
+    receiptHash: string;
+    registryStatus: "pending" | "anchored" | "failed";
+    transactionHash: string | null;
+  };
 };
 
 type ApiError = { code: string; message: string };
@@ -163,6 +168,35 @@ export function ScanForm() {
             <div className="flex justify-between">
               <span>Owner address</span>
               <span>{result.evidence.ownerAddress ?? "none detected"}</span>
+            </div>
+          </div>
+
+          <div className="mt-4 pt-4 border-t border-ink-line space-y-1.5 font-mono text-xs">
+            <div className="flex justify-between">
+              <span className="text-muted">Receipt hash</span>
+              <span className="text-foreground/80">
+                {result.receipt.receiptHash.slice(0, 10)}…
+                {result.receipt.receiptHash.slice(-6)}
+              </span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-muted">Registry status</span>
+              {result.receipt.registryStatus === "anchored" && result.receipt.transactionHash ? (
+                <a
+                  href={`https://www.oklink.com/xlayer-test/tx/${result.receipt.transactionHash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent hover:underline"
+                >
+                  ✓ anchored — view on X Layer testnet ↗
+                </a>
+              ) : result.receipt.registryStatus === "failed" ? (
+                <span className="text-verdict-caution">
+                  not anchored (will retry on next request)
+                </span>
+              ) : (
+                <span className="text-muted">pending</span>
+              )}
             </div>
           </div>
         </div>

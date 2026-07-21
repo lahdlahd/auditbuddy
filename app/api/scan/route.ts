@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isAddress, getAddress } from "viem";
+import { isAddress, getAddress, type Hex } from "viem";
 import { prisma } from "@/lib/prisma";
 import { runStructuralAnalysis } from "@/lib/analysis";
 import { evaluate } from "@/lib/decision";
+import { canonicalHash, computeReceiptHash } from "@/lib/hash";
+import { publishReceipt } from "@/lib/registry";
 
 // Input validated at the boundary (Module 1 §8) — malformed requests never
 // reach the analysis or database layer.
@@ -104,6 +106,69 @@ export async function POST(req: Request) {
     data: { status: "completed", completedAt: new Date() },
   });
 
+  // --- Receipt hashing + on-chain anchoring (Module 9, reduced) ---
+  // Two committed hashes, not three — no separate Human Report artifact
+  // exists yet in this slice (see AuditReceipt's schema comment).
+  const evidenceHash = canonicalHash({
+    hasSelfdestruct: findings.hasSelfdestruct,
+    hasDelegatecall: findings.hasDelegatecall,
+    ownerAddress: findings.ownerAddress,
+  });
+  const decisionHash = canonicalHash({
+    verdict: decision.verdict,
+    reasoningSummary: decision.reasoningSummary,
+  });
+  const scanTimestamp = new Date();
+  const receiptHash = computeReceiptHash({
+    scanId: scan.id,
+    decisionHash,
+    evidenceHash,
+    timestamp: scanTimestamp.toISOString(),
+    chainId,
+  });
+
+  const receipt = await prisma.auditReceipt.create({
+    data: {
+      scanId: scan.id,
+      decisionHash,
+      evidenceHash,
+      receiptHash,
+      status: "pending",
+    },
+  });
+
+  let transactionHash: string | null = null;
+  let registryStatus: "pending" | "anchored" | "failed" = "pending";
+
+  try {
+    const result = await publishReceipt({
+      receiptHash: receiptHash as Hex,
+      decisionHash: decisionHash as Hex,
+      evidenceHash: evidenceHash as Hex,
+      scanTimestamp: Math.floor(scanTimestamp.getTime() / 1000),
+    });
+    transactionHash = result.transactionHash;
+    registryStatus = "anchored";
+    await prisma.auditReceipt.update({
+      where: { id: receipt.id },
+      data: { status: "anchored", transactionHash },
+    });
+  } catch (err) {
+    // Never fails the scan response over this — the verdict is already
+    // valid and returned regardless of whether anchoring succeeded (Module
+    // 2 §4's async/non-blocking philosophy, done synchronously-but-isolated
+    // here since there's no queue yet in this reduced slice).
+    console.error("[registry] publishReceipt failed:", err);
+    registryStatus = "failed";
+    await prisma.auditReceipt.update({
+      where: { id: receipt.id },
+      data: {
+        status: "failed",
+        errorMessage: err instanceof Error ? err.message : "Unknown registry error",
+      },
+    });
+  }
+
   return NextResponse.json({
     scanId: scan.id,
     contractAddress: address,
@@ -114,6 +179,11 @@ export async function POST(req: Request) {
       hasSelfdestruct: findings.hasSelfdestruct,
       hasDelegatecall: findings.hasDelegatecall,
       ownerAddress: findings.ownerAddress,
+    },
+    receipt: {
+      receiptHash,
+      registryStatus,
+      transactionHash,
     },
     // No confidence field — Module 6 §1.2(a): never exposed externally.
   });

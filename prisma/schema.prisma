@@ -68,6 +68,7 @@ model SmartContractScan {
 
   staticAnalysisResult StaticAnalysisResult?
   decisionResult       DecisionResult?
+  auditReceipt         AuditReceipt?
 
   @@index([contractId])
   @@map("smart_contract_scans")
@@ -90,6 +91,36 @@ model StaticAnalysisResult {
 
   @@map("static_analysis_results")
 }
+
+enum ReceiptStatus {
+  pending
+  anchored
+  failed
+
+  @@map("receipt_status")
+}
+
+// Module 9 §1.2/§3 Audit Receipts, reduced to two committed hashes
+// (decisionHash, evidenceHash) rather than three — there's no separate
+// Human Report artifact generated yet in this slice, so reportHash is
+// deliberately omitted rather than fabricated. Add it once report
+// generation (Module 3 §12's Formatter) lands as its own slice.
+model AuditReceipt {
+  id              String        @id @default(uuid())
+  scanId          String        @unique @map("scan_id")
+  decisionHash    String        @map("decision_hash")
+  evidenceHash    String        @map("evidence_hash")
+  receiptHash     String        @unique @map("receipt_hash")
+  transactionHash String?       @map("transaction_hash")
+  status          ReceiptStatus @default(pending)
+  errorMessage    String?       @map("error_message")
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  scan SmartContractScan @relation(fields: [scanId], references: [id])
+
+  @@map("audit_receipts")
+}
+
 
 // Module 2 §2.6 Decision Engine Results, reduced — append-only, one per
 // scan, no confidence field exposed externally (Module 6 §1.2(a)'s amendment

@@ -19,6 +19,30 @@ export const xLayer = defineChain({
   },
 });
 
+// X Layer testnet — chain ID 1952, per X Layer's own docs. Used while the
+// Registry Contract is deployed to testnet first (Module 9's rollout,
+// reduced slice) before any mainnet anchoring happens.
+export const xLayerTestnet = defineChain({
+  id: 1952,
+  name: "X Layer Testnet",
+  nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 },
+  rpcUrls: {
+    default: {
+      http: [
+        process.env.X_LAYER_TESTNET_RPC_URL ??
+          "https://testrpc.xlayer.tech/terigon",
+      ],
+    },
+  },
+  blockExplorers: {
+    default: {
+      name: "X Layer Testnet Explorer",
+      url: "https://www.oklink.com/xlayer-test",
+    },
+  },
+  testnet: true,
+});
+
 export const xLayerClient = createPublicClient({
   chain: xLayer,
   transport: http(),
