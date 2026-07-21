@@ -34,17 +34,20 @@ function getPublisherAccount() {
       "REGISTRY_PUBLISHER_PRIVATE_KEY is not configured — contract not deployed yet or env var missing."
     );
   }
-  // viem requires a 0x-prefixed hex string. Trim first — pasting into a
-  // web-based env var UI (Vercel's dashboard, etc.) commonly carries an
-  // invisible trailing newline or space that isn't visible when reviewing
-  // the value, and would otherwise make an objectively correct key fail
-  // hex validation for a completely non-obvious reason.
-  const trimmed = key.trim();
-  const normalized = trimmed.startsWith("0x") ? trimmed : `0x${trimmed}`;
+  // viem requires a 0x-prefixed, exactly-64-hex-digit string. Web-form paste
+  // (Vercel's dashboard env var UI, etc.) can introduce invisible Unicode
+  // whitespace that plain .trim() doesn't catch. Strip any leading garbage
+  // plus an optional 0x/0X marker, then strip any remaining non-hex noise
+  // (trailing newlines, stray characters) — order matters here, since
+  // stripping non-hex characters first would incorrectly eat the "x" in a
+  // legitimate "0x" prefix.
+  const withoutPrefix = key.replace(/^[^0-9a-fA-F]*0x/i, "");
+  const hexOnly = withoutPrefix.replace(/[^0-9a-fA-F]/g, "");
+  const normalized = `0x${hexOnly}`;
 
   if (!/^0x[0-9a-fA-F]{64}$/.test(normalized)) {
     throw new Error(
-      `REGISTRY_PUBLISHER_PRIVATE_KEY is not a valid 32-byte hex key after normalization (got length ${normalized.length}). Check for stray whitespace, truncation, or an extra character when it was set.`
+      `REGISTRY_PUBLISHER_PRIVATE_KEY is not a valid 32-byte hex key after stripping non-hex characters (got ${hexOnly.length} hex digits, expected 64). The stored value itself is malformed — re-copy it directly from its source, not from another file.`
     );
   }
 
