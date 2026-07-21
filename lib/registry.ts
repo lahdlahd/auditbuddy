@@ -34,9 +34,20 @@ function getPublisherAccount() {
       "REGISTRY_PUBLISHER_PRIVATE_KEY is not configured — contract not deployed yet or env var missing."
     );
   }
-  // viem requires a 0x-prefixed hex string; normalize defensively rather
-  // than relying on every .env.local entry being formatted exactly right.
-  const normalized = key.startsWith("0x") ? key : `0x${key}`;
+  // viem requires a 0x-prefixed hex string. Trim first — pasting into a
+  // web-based env var UI (Vercel's dashboard, etc.) commonly carries an
+  // invisible trailing newline or space that isn't visible when reviewing
+  // the value, and would otherwise make an objectively correct key fail
+  // hex validation for a completely non-obvious reason.
+  const trimmed = key.trim();
+  const normalized = trimmed.startsWith("0x") ? trimmed : `0x${trimmed}`;
+
+  if (!/^0x[0-9a-fA-F]{64}$/.test(normalized)) {
+    throw new Error(
+      `REGISTRY_PUBLISHER_PRIVATE_KEY is not a valid 32-byte hex key after normalization (got length ${normalized.length}). Check for stray whitespace, truncation, or an extra character when it was set.`
+    );
+  }
+
   return privateKeyToAccount(normalized as Hex);
 }
 
