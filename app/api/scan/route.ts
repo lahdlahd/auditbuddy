@@ -7,6 +7,12 @@ import { evaluate } from "@/lib/decision";
 import { canonicalHash, computeReceiptHash } from "@/lib/hash";
 import { publishReceipt } from "@/lib/registry";
 
+// Vercel Hobby's default function timeout is well under what waiting for an
+// on-chain transaction confirmation needs — 60s is Hobby's configurable max
+// without Fluid Compute (Module 1's original deployment spec already
+// anticipated this exact constraint).
+export const maxDuration = 60;
+
 // Input validated at the boundary (Module 1 §8) — malformed requests never
 // reach the analysis or database layer.
 const requestSchema = z.object({
