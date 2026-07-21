@@ -61,7 +61,22 @@ function getRegistryAddress() {
       "REGISTRY_CONTRACT_ADDRESS is not configured — deploy the contract first (see auditbuddy-contracts/)."
     );
   }
-  return address as Hex;
+  // Same defensive stripping as getPublisherAccount() — strip any leading
+  // garbage + 0x prefix, then any remaining non-hex noise, since env vars
+  // entered through a web UI have repeatedly picked up stray characters
+  // (invisible whitespace, or literal artifacts like a trailing `$` copied
+  // from a `cat -A` line-ending marker).
+  const withoutPrefix = address.replace(/^[^0-9a-fA-F]*0x/i, "");
+  const hexOnly = withoutPrefix.replace(/[^0-9a-fA-F]/g, "");
+  const normalized = `0x${hexOnly}`;
+
+  if (!/^0x[0-9a-fA-F]{40}$/.test(normalized)) {
+    throw new Error(
+      `REGISTRY_CONTRACT_ADDRESS is not a valid 20-byte address after stripping non-hex characters (got ${hexOnly.length} hex digits, expected 40). The stored value itself is malformed — re-copy it directly from the deploy script's output, not from another command's output.`
+    );
+  }
+
+  return normalized as Hex;
 }
 
 /**
