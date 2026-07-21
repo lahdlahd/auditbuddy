@@ -1,0 +1,108 @@
+// Reduced slice of Module 2's full schema — only the tables the first real
+// scan-flow vertical slice touches. No Users/Organizations/Billing/Registry
+// yet (those land with auth and payments in a later slice). Field names and
+// conventions (UUID pk, camelCase -> snake_case via @map, soft-delete
+// omitted here since nothing here is user-owned yet) follow Module 2 §17.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum VerificationStatus {
+  verified
+  unverified
+  unknown
+
+  @@map("verification_status")
+}
+
+enum ScanStatus {
+  queued
+  analyzing
+  completed
+  failed
+
+  @@map("scan_status")
+}
+
+enum Verdict {
+  SAFE_TO_PROCEED
+  PROCEED_WITH_CAUTION
+  DO_NOT_INTERACT
+
+  @@map("verdict")
+}
+
+// Module 2 §2.4 Contracts, reduced — dedup key is (chainId, address).
+model Contract {
+  id                 String             @id @default(uuid())
+  chainId            Int                @map("chain_id")
+  address            String
+  verificationStatus VerificationStatus @default(unknown) @map("verification_status")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  scans SmartContractScan[]
+
+  @@unique([chainId, address])
+  @@map("contracts")
+}
+
+// Module 2 §2.5 Smart Contract Scans, reduced — no org/agent/cost fields yet
+// since there's no auth or billing in this slice.
+model SmartContractScan {
+  id          String     @id @default(uuid())
+  contractId  String     @map("contract_id")
+  chainId     Int        @map("chain_id")
+  status      ScanStatus @default(queued)
+  startedAt   DateTime   @default(now()) @map("started_at")
+  completedAt DateTime?  @map("completed_at")
+  errorMessage String?   @map("error_message")
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  contract Contract @relation(fields: [contractId], references: [id])
+
+  staticAnalysisResult StaticAnalysisResult?
+  decisionResult       DecisionResult?
+
+  @@index([contractId])
+  @@map("smart_contract_scans")
+}
+
+// Module 2 §2.6 Static Analysis Results, reduced to the handful of real
+// bytecode-level checks this slice actually runs (§ analysis.ts) — not the
+// full 18-detector Slither-backed engine from Module 4 yet.
+model StaticAnalysisResult {
+  id             String   @id @default(uuid())
+  scanId         String   @unique @map("scan_id")
+  hasBytecode    Boolean  @map("has_bytecode")
+  hasSelfdestruct Boolean @map("has_selfdestruct")
+  hasDelegatecall Boolean @map("has_delegatecall")
+  ownerAddress   String?  @map("owner_address")
+  detectorVersion String  @default("v0.1-heuristic") @map("detector_version")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  scan SmartContractScan @relation(fields: [scanId], references: [id])
+
+  @@map("static_analysis_results")
+}
+
+// Module 2 §2.6 Decision Engine Results, reduced — append-only, one per
+// scan, no confidence field exposed externally (Module 6 §1.2(a)'s amendment
+// applies from day one, even in this reduced slice).
+model DecisionResult {
+  id                  String   @id @default(uuid())
+  scanId              String   @unique @map("scan_id")
+  verdict             Verdict
+  reasoningSummary    String   @map("reasoning_summary")
+  decisionEngineVersion String @default("v0.1-reduced") @map("decision_engine_version")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  scan SmartContractScan @relation(fields: [scanId], references: [id])
+
+  @@map("decision_results")
+}

@@ -1,0 +1,172 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+
+type ScanResponse = {
+  scanId: string;
+  contractAddress: string;
+  chainId: number;
+  verdict: "SAFE_TO_PROCEED" | "PROCEED_WITH_CAUTION" | "DO_NOT_INTERACT";
+  reasoningSummary: string;
+  evidence: {
+    hasSelfdestruct: boolean;
+    hasDelegatecall: boolean;
+    ownerAddress: string | null;
+  };
+};
+
+type ApiError = { code: string; message: string };
+
+const verdictStyles: Record<
+  ScanResponse["verdict"],
+  { label: string; dot: string; text: string; border: string }
+> = {
+  SAFE_TO_PROCEED: {
+    label: "SAFE TO PROCEED",
+    dot: "bg-verdict-safe",
+    text: "text-verdict-safe",
+    border: "border-verdict-safe/40",
+  },
+  PROCEED_WITH_CAUTION: {
+    label: "PROCEED WITH CAUTION",
+    dot: "bg-verdict-caution",
+    text: "text-verdict-caution",
+    border: "border-verdict-caution/40",
+  },
+  DO_NOT_INTERACT: {
+    label: "DO NOT INTERACT",
+    dot: "bg-verdict-danger",
+    text: "text-verdict-danger",
+    border: "border-verdict-danger/40",
+  },
+};
+
+export function ScanForm() {
+  const [address, setAddress] = useState("");
+  const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">(
+    "idle"
+  );
+  const [result, setResult] = useState<ScanResponse | null>(null);
+  const [notAContract, setNotAContract] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setStatus("loading");
+    setResult(null);
+    setError(null);
+    setNotAContract(false);
+
+    try {
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data as ApiError);
+        setStatus("error");
+        return;
+      }
+
+      if (data.code === "NOT_A_CONTRACT") {
+        setNotAContract(true);
+        setStatus("done");
+        return;
+      }
+
+      setResult(data as ScanResponse);
+      setStatus("done");
+    } catch {
+      setError({
+        code: "NETWORK_ERROR",
+        message: "Couldn't reach AuditBuddy. Check your connection and try again.",
+      });
+      setStatus("error");
+    }
+  }
+
+  return (
+    <section id="analyze" className="mx-auto max-w-6xl px-6 py-16 border-t border-ink-line">
+      <h2 className="font-mono text-2xl text-foreground mb-2">Analyze a contract</h2>
+      <p className="text-sm text-muted mb-6 max-w-xl">
+        Paste an X Layer contract address. This runs a reduced, real structural
+        check (selfdestruct, delegatecall, and owner detection via live
+        on-chain calls) — the full 16-check evidence engine lands in a later
+        slice.
+      </p>
+
+      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-3 max-w-2xl">
+        <input
+          type="text"
+          required
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          placeholder="0x..."
+          className="flex-1 rounded-md border border-ink-line bg-ink-raised px-4 py-3 font-mono text-sm text-foreground placeholder:text-muted/60 focus:outline-none focus:border-accent-dim"
+        />
+        <button
+          type="submit"
+          disabled={status === "loading"}
+          className="rounded-md bg-accent px-5 py-3 text-sm font-medium text-[#04222a] hover:brightness-110 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          {status === "loading" ? "Analyzing…" : "Analyze"}
+        </button>
+      </form>
+
+      {status === "loading" && (
+        <p className="mt-4 text-sm text-muted font-mono" role="status" aria-live="polite">
+          Fetching bytecode from X Layer and running structural checks…
+        </p>
+      )}
+
+      {status === "error" && error && (
+        <div className="mt-6 rounded-md border border-verdict-danger/40 bg-ink-raised px-5 py-4 max-w-2xl">
+          <p className="text-sm text-verdict-danger font-medium">{error.code}</p>
+          <p className="text-sm text-muted mt-1">{error.message}</p>
+        </div>
+      )}
+
+      {status === "done" && notAContract && (
+        <div className="mt-6 rounded-md border border-ink-line bg-ink-raised px-5 py-4 max-w-2xl">
+          <p className="text-sm text-foreground">
+            No contract bytecode found at this address on X Layer.
+          </p>
+        </div>
+      )}
+
+      {status === "done" && result && (
+        <div
+          className={`mt-6 rounded-lg border ${verdictStyles[result.verdict].border} bg-ink-raised px-6 py-5 max-w-2xl`}
+          aria-live="polite"
+        >
+          <div className="flex items-center gap-2">
+            <span className={`h-2.5 w-2.5 rounded-full ${verdictStyles[result.verdict].dot}`} />
+            <span className={`font-mono text-sm font-medium ${verdictStyles[result.verdict].text}`}>
+              {verdictStyles[result.verdict].label}
+            </span>
+          </div>
+          <p className="mt-3 text-sm text-foreground/90 leading-relaxed">
+            {result.reasoningSummary}
+          </p>
+          <div className="mt-4 pt-4 border-t border-ink-line space-y-1.5 font-mono text-xs text-muted">
+            <div className="flex justify-between">
+              <span>Selfdestruct opcode present</span>
+              <span>{result.evidence.hasSelfdestruct ? "yes" : "no"}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Delegatecall opcode present</span>
+              <span>{result.evidence.hasDelegatecall ? "yes" : "no"}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Owner address</span>
+              <span>{result.evidence.ownerAddress ?? "none detected"}</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,3 +1,5 @@
+import { ScanForm } from "@/components/ScanForm";
+
 const badges = [
   "Built for OKX.AI",
   "Powered by X Layer",
@@ -138,6 +140,8 @@ export default function Home() {
             </p>
           </div>
         </section>
+
+        <ScanForm />
       </main>
 
       <footer className="border-t border-ink-line">
