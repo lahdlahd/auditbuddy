@@ -92,6 +92,22 @@ model StaticAnalysisResult {
   @@map("static_analysis_results")
 }
 
+// Serializes nonce assignment for the registry publisher wallet across
+// concurrent scan requests (§ lib/nonce.ts). One row per chain. The lock
+// held to increment this is brief (milliseconds) — the slow on-chain wait
+// happens entirely outside any Postgres transaction, since Supabase's
+// pooled connection runs in transaction-pooling mode and holding a lock
+// across 10+ seconds of network I/O would risk exhausting the pool under
+// concurrent load.
+model PublisherNonceCounter {
+  chainId   Int      @id @map("chain_id")
+  nextNonce Int      @map("next_nonce")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("publisher_nonce_counters")
+}
+
+
 enum ReceiptStatus {
   pending
   anchored

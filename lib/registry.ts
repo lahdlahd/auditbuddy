@@ -1,6 +1,7 @@
 import { createWalletClient, createPublicClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { xLayerTestnet } from "./chain";
+import { reserveNonce } from "./nonce";
 
 // Minimal ABI — only what this app actually calls. Kept in sync by hand
 // with contracts/AuditBuddyRegistry.sol; if the contract's registerAudit
@@ -94,6 +95,12 @@ export async function publishReceipt(params: {
   const account = getPublisherAccount();
   const address = getRegistryAddress();
 
+  // Reserved via a brief Postgres lock (lib/nonce.ts) — this is what
+  // prevents two concurrent scans from ever broadcasting with the same
+  // nonce, which would otherwise cause one transaction to fail or be
+  // silently dropped under real concurrent load.
+  const nonce = await reserveNonce(account.address);
+
   const walletClient = createWalletClient({
     account,
     chain: xLayerTestnet,
@@ -114,6 +121,7 @@ export async function publishReceipt(params: {
       params.evidenceHash,
       BigInt(params.scanTimestamp),
     ],
+    nonce,
   });
 
   await publicClient.waitForTransactionReceipt({ hash });
