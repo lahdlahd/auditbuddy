@@ -1,4 +1,6 @@
 import { ScanForm } from "@/components/ScanForm";
+import { AuthButton } from "@/components/AuthButton";
+import { auth } from "@/auth";
 
 const badges = [
   "Built for OKX.AI",
@@ -19,7 +21,10 @@ const sampleChecks = [
   { label: "Proxy upgrade authority", state: "PASS" },
 ];
 
-export default function Home() {
+export default async function Home() {
+  const session = await auth();
+  const isSignedIn = Boolean(session?.user);
+
   return (
     <div className="flex flex-col min-h-full">
       {/* Top nav */}
@@ -35,12 +40,12 @@ export default function Home() {
             <a href="#docs" className="hover:text-foreground transition-colors">
               Docs
             </a>
-            <a
-              href="#signin"
-              className="rounded-md border border-ink-line px-3 py-1.5 text-foreground hover:border-accent-dim transition-colors"
-            >
-              Sign in
-            </a>
+            {isSignedIn && (
+              <a href="/account" className="hover:text-foreground transition-colors">
+                Account
+              </a>
+            )}
+            <AuthButton />
           </nav>
         </div>
       </header>
@@ -141,7 +146,7 @@ export default function Home() {
           </div>
         </section>
 
-        <ScanForm />
+        <ScanForm isSignedIn={isSignedIn} />
       </main>
 
       <footer className="border-t border-ink-line">

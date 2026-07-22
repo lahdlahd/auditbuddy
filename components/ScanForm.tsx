@@ -8,6 +8,8 @@ type ScanResponse = {
   chainId: number;
   verdict: "SAFE_TO_PROCEED" | "PROCEED_WITH_CAUTION" | "DO_NOT_INTERACT";
   reasoningSummary: string;
+  deterministicSummary: string;
+  narrativeModel: string | null;
   evidence: {
     hasSelfdestruct: boolean;
     hasDelegatecall: boolean;
@@ -46,7 +48,7 @@ const verdictStyles: Record<
   },
 };
 
-export function ScanForm() {
+export function ScanForm({ isSignedIn }: { isSignedIn: boolean }) {
   const [address, setAddress] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">(
     "idle"
@@ -103,6 +105,15 @@ export function ScanForm() {
         slice.
       </p>
 
+      {!isSignedIn ? (
+        <div className="max-w-2xl rounded-md border border-ink-line bg-ink-raised px-5 py-4">
+          <p className="text-sm text-foreground">
+            Sign in with GitHub (top right) to analyze a contract — scans are
+            now tied to your account rather than fully anonymous.
+          </p>
+        </div>
+      ) : (
+        <>
       <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-3 max-w-2xl">
         <input
           type="text"
@@ -153,7 +164,18 @@ export function ScanForm() {
               {verdictStyles[result.verdict].label}
             </span>
           </div>
-          <p className="mt-3 text-sm text-foreground/90 leading-relaxed">
+          <div className="mt-3 flex items-center gap-2">
+            <span
+              className={`text-[10px] font-mono uppercase tracking-wide px-1.5 py-0.5 rounded border ${
+                result.narrativeModel
+                  ? "border-accent-dim text-accent"
+                  : "border-ink-line text-muted"
+              }`}
+            >
+              {result.narrativeModel ? `AI Explanation · ${result.narrativeModel}` : "Deterministic summary (AI unavailable)"}
+            </span>
+          </div>
+          <p className="mt-2 text-sm text-foreground/90 leading-relaxed">
             {result.reasoningSummary}
           </p>
           <div className="mt-4 pt-4 border-t border-ink-line space-y-1.5 font-mono text-xs text-muted">
@@ -200,6 +222,8 @@ export function ScanForm() {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </section>
   );

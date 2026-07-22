@@ -12,6 +12,85 @@ datasource db {
   provider = "postgresql"
 }
 
+// Auth.js v5's standard adapter schema — field names here follow the
+// OAuth-spec-derived contract @auth/prisma-adapter expects internally
+// (userId, providerAccountId, access_token, etc.), kept unrenamed
+// deliberately rather than applying our usual @map convention, since the
+// adapter's own code calls these fields by these exact names.
+model User {
+  id            String    @id @default(uuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+
+  accounts Account[]
+  sessions Session[]
+  apiKeys  ApiKey[]
+  scans    SmartContractScan[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(uuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// Module 2 §2.1 API Keys, reduced — one key per generation, hashed at
+// rest, plaintext shown exactly once at creation and never retrievable
+// again (Module 1 §8's security baseline, honored from day one here).
+model ApiKey {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  name       String
+  keyHash    String    @unique @map("key_hash")
+  keyPrefix  String    @map("key_prefix")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("api_keys")
+}
+
 enum VerificationStatus {
   verified
   unverified
@@ -57,6 +136,7 @@ model Contract {
 model SmartContractScan {
   id          String     @id @default(uuid())
   contractId  String     @map("contract_id")
+  userId      String     @map("user_id")
   chainId     Int        @map("chain_id")
   status      ScanStatus @default(queued)
   startedAt   DateTime   @default(now()) @map("started_at")
@@ -65,12 +145,14 @@ model SmartContractScan {
   createdAt   DateTime   @default(now()) @map("created_at")
 
   contract Contract @relation(fields: [contractId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
 
   staticAnalysisResult StaticAnalysisResult?
   decisionResult       DecisionResult?
   auditReceipt         AuditReceipt?
 
   @@index([contractId])
+  @@index([userId])
   @@map("smart_contract_scans")
 }
 
@@ -146,6 +228,14 @@ model DecisionResult {
   scanId              String   @unique @map("scan_id")
   verdict             Verdict
   reasoningSummary    String   @map("reasoning_summary")
+  // AI-generated plain-language explanation (Module 3, reduced) — purely
+  // presentational. Deliberately NOT part of decisionHash's computation
+  // (lib/hash.ts only hashes verdict + reasoningSummary), so the on-chain
+  // receipt stays exactly reproducible regardless of any variation in the
+  // model's phrasing between calls. Nullable: falls back to
+  // reasoningSummary in the UI if the AI call fails or isn't configured.
+  aiNarrative         String?  @map("ai_narrative")
+  narrativeModel      String?  @map("narrative_model")
   decisionEngineVersion String @default("v0.1-reduced") @map("decision_engine_version")
   createdAt           DateTime @default(now()) @map("created_at")
 

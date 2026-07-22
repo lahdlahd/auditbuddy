@@ -1,17 +1,38 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAddress, getAddress, type Hex } from "viem";
+import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { verifyApiKey } from "@/lib/apiKeys";
 import { runStructuralAnalysis } from "@/lib/analysis";
 import { evaluate } from "@/lib/decision";
 import { canonicalHash, computeReceiptHash } from "@/lib/hash";
 import { publishReceipt } from "@/lib/registry";
+import { generateNarrative, narrativeModelUsed } from "@/lib/ai";
 
 // Vercel Hobby's default function timeout is well under what waiting for an
 // on-chain transaction confirmation needs — 60s is Hobby's configurable max
 // without Fluid Compute (Module 1's original deployment spec already
 // anticipated this exact constraint).
 export const maxDuration = 60;
+
+/**
+ * Resolves the calling user from either an API key (Authorization: Bearer,
+ * for agent/programmatic use — Module 8's Agent API surface) or a session
+ * cookie (dashboard use). Checked explicitly here, not just in middleware
+ * — per CVE-2025-29927, middleware-only gating is not sufficient on its
+ * own; every data-touching route verifies for itself.
+ */
+async function resolveUserId(req: Request): Promise<string | null> {
+  const authHeader = req.headers.get("authorization");
+  if (authHeader?.startsWith("Bearer ")) {
+    const token = authHeader.slice("Bearer ".length).trim();
+    return await verifyApiKey(token);
+  }
+
+  const session = await auth();
+  return session?.user?.id ?? null;
+}
 
 // Input validated at the boundary (Module 1 §8) — malformed requests never
 // reach the analysis or database layer.
@@ -21,6 +42,17 @@ const requestSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const userId = await resolveUserId(req);
+  if (!userId) {
+    return NextResponse.json(
+      {
+        code: "UNAUTHORIZED",
+        message: "Sign in or provide a valid API key (Authorization: Bearer <key>) to run a scan.",
+      },
+      { status: 401 }
+    );
+  }
+
   const body = await req.json().catch(() => null);
   const parsed = requestSchema.safeParse(body);
 
@@ -43,7 +75,7 @@ export async function POST(req: Request) {
   });
 
   const scan = await prisma.smartContractScan.create({
-    data: { contractId: contract.id, chainId, status: "analyzing" },
+    data: { contractId: contract.id, userId, chainId, status: "analyzing" },
   });
 
   let findings;
@@ -99,11 +131,33 @@ export async function POST(req: Request) {
 
   const decision = evaluate(findings);
 
+  // AI narrative (Module 3, reduced) — generated strictly AFTER the
+  // verdict is final and passed the already-computed evidence/verdict as
+  // fixed input. The model explains; it cannot see this as a question to
+  // answer differently. Failure here never blocks the scan — falls back to
+  // the deterministic reasoningSummary, which is always present regardless.
+  let aiNarrative: string | null = null;
+  let narrativeModel: string | null = null;
+  try {
+    aiNarrative = await generateNarrative({
+      verdict: decision.verdict,
+      hasSelfdestruct: findings.hasSelfdestruct,
+      hasDelegatecall: findings.hasDelegatecall,
+      ownerAddress: findings.ownerAddress,
+      deterministicSummary: decision.reasoningSummary,
+    });
+    narrativeModel = narrativeModelUsed;
+  } catch (err) {
+    console.error("[ai] generateNarrative failed, falling back to deterministic summary:", err);
+  }
+
   await prisma.decisionResult.create({
     data: {
       scanId: scan.id,
       verdict: decision.verdict,
       reasoningSummary: decision.reasoningSummary,
+      aiNarrative,
+      narrativeModel,
     },
   });
 
@@ -180,7 +234,15 @@ export async function POST(req: Request) {
     contractAddress: address,
     chainId,
     verdict: decision.verdict,
-    reasoningSummary: decision.reasoningSummary,
+    // Prefer the AI narrative for display; the deterministic summary is
+    // always included too, since it's the actual audit-trail text that
+    // went into decisionHash — the two are allowed to read slightly
+    // differently (one is a natural-language expansion of the other),
+    // but the verdict itself can never disagree between them, since only
+    // the deterministic side ever determines it.
+    reasoningSummary: aiNarrative ?? decision.reasoningSummary,
+    deterministicSummary: decision.reasoningSummary,
+    narrativeModel,
     evidence: {
       hasSelfdestruct: findings.hasSelfdestruct,
       hasDelegatecall: findings.hasDelegatecall,
