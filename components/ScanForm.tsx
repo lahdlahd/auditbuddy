@@ -10,6 +10,7 @@ type ScanResponse = {
   reasoningSummary: string;
   deterministicSummary: string;
   narrativeModel: string | null;
+  remainingCredits: number;
   evidence: {
     hasSelfdestruct: boolean;
     hasDelegatecall: boolean;
@@ -139,8 +140,20 @@ export function ScanForm({ isSignedIn }: { isSignedIn: boolean }) {
       )}
 
       {status === "error" && error && (
-        <div className="mt-6 rounded-md border border-verdict-danger/40 bg-ink-raised px-5 py-4 max-w-2xl">
-          <p className="text-sm text-verdict-danger font-medium">{error.code}</p>
+        <div
+          className={`mt-6 rounded-md border px-5 py-4 max-w-2xl ${
+            error.code === "OUT_OF_CREDITS"
+              ? "border-verdict-caution/40 bg-ink-raised"
+              : "border-verdict-danger/40 bg-ink-raised"
+          }`}
+        >
+          <p
+            className={`text-sm font-medium ${
+              error.code === "OUT_OF_CREDITS" ? "text-verdict-caution" : "text-verdict-danger"
+            }`}
+          >
+            {error.code === "OUT_OF_CREDITS" ? "Out of free credits" : error.code}
+          </p>
           <p className="text-sm text-muted mt-1">{error.message}</p>
         </div>
       )}
@@ -221,6 +234,9 @@ export function ScanForm({ isSignedIn }: { isSignedIn: boolean }) {
               )}
             </div>
           </div>
+          <p className="mt-3 text-xs text-muted/70">
+            {result.remainingCredits} free scan{result.remainingCredits === 1 ? "" : "s"} remaining
+          </p>
         </div>
       )}
         </>

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { grantFreeTrialCreditsIfNeeded, getCreditBalance } from "@/lib/credits";
 import { ApiKeyManager } from "@/components/ApiKeyManager";
 
 export default async function AccountPage() {
@@ -9,6 +10,10 @@ export default async function AccountPage() {
   if (!session?.user?.id) {
     redirect("/");
   }
+
+  // Defensive — covers accounts created before the credits feature existed.
+  await grantFreeTrialCreditsIfNeeded(session.user.id);
+  const creditBalance = await getCreditBalance(session.user.id);
 
   const keys = await prisma.apiKey.findMany({
     where: { userId: session.user.id },
@@ -55,6 +60,17 @@ export default async function AccountPage() {
       </header>
 
       <main className="flex-1 mx-auto max-w-4xl px-6 py-12 w-full">
+        <div className="mb-10 rounded-md border border-ink-line bg-ink-raised px-5 py-4 flex items-center justify-between">
+          <div>
+            <p className="text-sm text-foreground font-medium">Scan credits</p>
+            <p className="text-xs text-muted mt-0.5">
+              Free-trial balance — payment for additional scans isn&apos;t wired
+              up yet.
+            </p>
+          </div>
+          <span className="font-mono text-2xl text-accent">{creditBalance}</span>
+        </div>
+
         <h1 className="font-mono text-2xl text-foreground mb-2">API Keys</h1>
         <p className="text-sm text-muted mb-8 max-w-xl">
           Use an API key to call the scan endpoint programmatically —{" "}

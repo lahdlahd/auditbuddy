@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
+import { grantFreeTrialCreditsIfNeeded } from "@/lib/credits";
 
 // Auth.js doesn't expose the database user id on `session.user` by
 // default — only name/email/image. Everything in this app (scan
@@ -30,6 +31,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     session({ session, user }) {
       session.user.id = user.id;
       return session;
+    },
+  },
+  events: {
+    async createUser({ user }) {
+      if (user.id) {
+        await grantFreeTrialCreditsIfNeeded(user.id);
+      }
     },
   },
 });

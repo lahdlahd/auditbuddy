@@ -4,6 +4,7 @@ import { isAddress, getAddress, type Hex } from "viem";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { verifyApiKey } from "@/lib/apiKeys";
+import { grantFreeTrialCreditsIfNeeded, tryConsumeCredit, refundCredit, getCreditBalance } from "@/lib/credits";
 import { runStructuralAnalysis } from "@/lib/analysis";
 import { evaluate } from "@/lib/decision";
 import { canonicalHash, computeReceiptHash } from "@/lib/hash";
@@ -66,6 +67,23 @@ export async function POST(req: Request) {
   const address = getAddress(parsed.data.address); // checksummed
   const { chainId } = parsed.data;
 
+  // Credit gating (Module 10 §5's ordering, reduced) — consumed before any
+  // analysis work begins, exactly like a payment would be. Defensive grant
+  // call first: covers users who signed in before this feature existed and
+  // never got their free-trial balance from the createUser event.
+  await grantFreeTrialCreditsIfNeeded(userId);
+  const hadCredit = await tryConsumeCredit(userId);
+  if (!hadCredit) {
+    return NextResponse.json(
+      {
+        code: "OUT_OF_CREDITS",
+        message:
+          "You've used all your free scan credits. Payment isn't wired up yet — check back soon.",
+      },
+      { status: 402 }
+    );
+  }
+
   // Find-or-create the Contract row, deduplicated by (chainId, address) —
   // Module 2 §2.4.
   const contract = await prisma.contract.upsert({
@@ -82,8 +100,10 @@ export async function POST(req: Request) {
   try {
     findings = await runStructuralAnalysis(address);
   } catch (err) {
-    // Genuine RPC/network failure — never fabricate a result. Mark the scan
-    // failed and say so, matching Module 4 §7's error-handling philosophy.
+    // Genuine RPC/network failure — never fabricate a result. Refund the
+    // credit since the user didn't get a real scan out of it (Module 10
+    // §19's audit-failure auto-refund principle, reduced).
+    await refundCredit(userId);
     await prisma.smartContractScan.update({
       where: { id: scan.id },
       data: {
@@ -229,11 +249,14 @@ export async function POST(req: Request) {
     });
   }
 
+  const remainingCredits = await getCreditBalance(userId);
+
   return NextResponse.json({
     scanId: scan.id,
     contractAddress: address,
     chainId,
     verdict: decision.verdict,
+    remainingCredits,
     // Prefer the AI narrative for display; the deterministic summary is
     // always included too, since it's the actual audit-trail text that
     // went into decisionHash — the two are allowed to read slightly

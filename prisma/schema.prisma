@@ -25,12 +25,29 @@ model User {
   image         String?
   createdAt     DateTime  @default(now())
 
-  accounts Account[]
-  sessions Session[]
-  apiKeys  ApiKey[]
-  scans    SmartContractScan[]
+  accounts      Account[]
+  sessions      Session[]
+  apiKeys       ApiKey[]
+  scans         SmartContractScan[]
+  creditAccount CreditAccount?
 
   @@map("users")
+}
+
+// Module 10 §7's Credit Wallet, reduced to a single balance column rather
+// than a multi-grant ledger — the full ledger design (separate rows per
+// purchase/referral/campaign grant) is deferred until those grant types
+// actually exist as features. Right now there is exactly one grant event
+// (free trial at signup), so a single running balance is the honest
+// reduction, not a placeholder for something more complex.
+model CreditAccount {
+  userId    String   @id @map("user_id")
+  balance   Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("credit_accounts")
 }
 
 model Account {
