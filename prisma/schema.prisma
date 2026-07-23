@@ -25,11 +25,12 @@ model User {
   image         String?
   createdAt     DateTime  @default(now())
 
-  accounts      Account[]
-  sessions      Session[]
-  apiKeys       ApiKey[]
-  scans         SmartContractScan[]
-  creditAccount CreditAccount?
+  accounts           Account[]
+  sessions           Session[]
+  apiKeys            ApiKey[]
+  scans              SmartContractScan[]
+  creditAccount      CreditAccount?
+  paymentTransactions PaymentTransaction[]
 
   @@map("users")
 }
@@ -48,6 +49,25 @@ model CreditAccount {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("credit_accounts")
+}
+
+// Module 10 §5's Payment Gateway, reduced — native testnet OKB rather than
+// USDC/USDG (no meaningful testnet stablecoin exists to acquire; this
+// becomes a real config/token-address swap once mainnet is on the table,
+// not an architecture change). One row per verified payment; the unique
+// constraint on transactionHash is what prevents the same payment being
+// reused across multiple scans.
+model PaymentTransaction {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  transactionHash String   @unique @map("transaction_hash")
+  amountWei       String   @map("amount_wei") // stored as string — wei values exceed safe integer range
+  chainId         Int      @map("chain_id")
+  verifiedAt      DateTime @default(now()) @map("verified_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("payment_transactions")
 }
 
 model Account {
@@ -206,7 +226,6 @@ model PublisherNonceCounter {
   @@map("publisher_nonce_counters")
 }
 
-
 enum ReceiptStatus {
   pending
   anchored
@@ -235,7 +254,6 @@ model AuditReceipt {
 
   @@map("audit_receipts")
 }
-
 
 // Module 2 §2.6 Decision Engine Results, reduced — append-only, one per
 // scan, no confidence field exposed externally (Module 6 §1.2(a)'s amendment

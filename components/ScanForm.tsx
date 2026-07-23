@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { PaymentPanel, type PaymentQuote } from "./PaymentPanel";
 
 type ScanResponse = {
   scanId: string;
@@ -23,7 +24,7 @@ type ScanResponse = {
   };
 };
 
-type ApiError = { code: string; message: string };
+type ApiError = { code: string; message: string; payment?: PaymentQuote };
 
 const verdictStyles: Record<
   ScanResponse["verdict"],
@@ -58,8 +59,7 @@ export function ScanForm({ isSignedIn }: { isSignedIn: boolean }) {
   const [notAContract, setNotAContract] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function submitScan(targetAddress: string, paymentTxHash?: string) {
     setStatus("loading");
     setResult(null);
     setError(null);
@@ -69,7 +69,7 @@ export function ScanForm({ isSignedIn }: { isSignedIn: boolean }) {
       const res = await fetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address }),
+        body: JSON.stringify({ address: targetAddress, paymentTxHash }),
       });
       const data = await res.json();
 
@@ -94,6 +94,18 @@ export function ScanForm({ isSignedIn }: { isSignedIn: boolean }) {
       });
       setStatus("error");
     }
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    await submitScan(address);
+  }
+
+  async function handlePaymentSubmitted(txHash: string) {
+    // Same address that triggered PAYMENT_REQUIRED — resubmit automatically
+    // once the wallet returns a transaction hash. Verification (confirmed,
+    // correct recipient/amount, not reused) happens server-side.
+    await submitScan(address, txHash);
   }
 
   return (
@@ -133,26 +145,48 @@ export function ScanForm({ isSignedIn }: { isSignedIn: boolean }) {
         </button>
       </form>
 
+      {status === "idle" && (
+        <div className="mt-6 max-w-2xl">
+          <p className="text-sm text-foreground/80">No analysis yet.</p>
+          <p className="text-sm text-muted mt-1">
+            Paste a verified smart contract address above to generate your
+            first AI-powered security report.
+          </p>
+        </div>
+      )}
+
       {status === "loading" && (
         <p className="mt-4 text-sm text-muted font-mono" role="status" aria-live="polite">
           Fetching bytecode from X Layer and running structural checks…
         </p>
       )}
 
-      {status === "error" && error && (
+      {status === "error" && error && error.code === "PAYMENT_REQUIRED" && error.payment && (
+        <div className="mt-6">
+          <PaymentPanel quote={error.payment} onPaymentSubmitted={handlePaymentSubmitted} />
+        </div>
+      )}
+
+      {status === "error" && error && error.code !== "PAYMENT_REQUIRED" && (
         <div
           className={`mt-6 rounded-md border px-5 py-4 max-w-2xl ${
-            error.code === "OUT_OF_CREDITS"
+            error.code === "OUT_OF_CREDITS" || error.code === "PAYMENT_INVALID"
               ? "border-verdict-caution/40 bg-ink-raised"
               : "border-verdict-danger/40 bg-ink-raised"
           }`}
         >
           <p
             className={`text-sm font-medium ${
-              error.code === "OUT_OF_CREDITS" ? "text-verdict-caution" : "text-verdict-danger"
+              error.code === "OUT_OF_CREDITS" || error.code === "PAYMENT_INVALID"
+                ? "text-verdict-caution"
+                : "text-verdict-danger"
             }`}
           >
-            {error.code === "OUT_OF_CREDITS" ? "Out of free credits" : error.code}
+            {error.code === "OUT_OF_CREDITS"
+              ? "Out of free credits"
+              : error.code === "PAYMENT_INVALID"
+              ? "Payment could not be verified"
+              : error.code}
           </p>
           <p className="text-sm text-muted mt-1">{error.message}</p>
         </div>

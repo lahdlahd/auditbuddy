@@ -17,8 +17,6 @@ export async function DELETE(
 
   const { id } = await params;
 
-  // Scoped to the caller's own userId — never lets one user revoke
-  // another's key by guessing an id.
   const key = await prisma.apiKey.findUnique({ where: { id } });
   if (!key || key.userId !== userId) {
     return NextResponse.json(

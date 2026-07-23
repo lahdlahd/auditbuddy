@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { grantFreeTrialCreditsIfNeeded, getCreditBalance } from "@/lib/credits";
 import { ApiKeyManager } from "@/components/ApiKeyManager";
+import { SiteHeader } from "@/components/SiteHeader";
 
 export default async function AccountPage() {
   const session = await auth();
@@ -48,24 +48,15 @@ export default async function AccountPage() {
 
   return (
     <div className="min-h-full flex flex-col">
-      <header className="border-b border-ink-line">
-        <div className="mx-auto max-w-4xl px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="font-mono text-sm tracking-tight text-foreground">
-            AuditBuddy
-          </Link>
-          <span className="text-sm text-muted">
-            {session.user.name ?? session.user.email}
-          </span>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="flex-1 mx-auto max-w-4xl px-6 py-12 w-full">
         <div className="mb-10 rounded-md border border-ink-line bg-ink-raised px-5 py-4 flex items-center justify-between">
           <div>
             <p className="text-sm text-foreground font-medium">Scan credits</p>
             <p className="text-xs text-muted mt-0.5">
-              Free-trial balance — payment for additional scans isn&apos;t wired
-              up yet.
+              Free-trial balance. Once it hits zero, you can pay per scan
+              in testnet OKB directly from the dashboard.
             </p>
           </div>
           <span className="font-mono text-2xl text-accent">{creditBalance}</span>

@@ -15,9 +15,9 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AuditBuddy — AI Security Copilot for Autonomous On-Chain Transactions",
+  title: "AuditBuddy — Trust Infrastructure for Autonomous On-Chain Transactions",
   description:
-    "AuditBuddy helps both humans and autonomous AI agents analyze smart contracts before interacting with them, combining static analysis, behavioral intelligence, AI-powered explanations, and on-chain verification on X Layer.",
+    "AuditBuddy performs deterministic smart contract security analysis for humans and autonomous AI agents, combining static analysis, behavioral intelligence, AI-powered explanations, and on-chain verification on X Layer.",
 };
 
 export default function RootLayout({

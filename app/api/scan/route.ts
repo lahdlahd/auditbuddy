@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { verifyApiKey } from "@/lib/apiKeys";
 import { grantFreeTrialCreditsIfNeeded, tryConsumeCredit, refundCredit, getCreditBalance } from "@/lib/credits";
+import { verifyPayment, getPaymentQuote } from "@/lib/payments";
 import { runStructuralAnalysis } from "@/lib/analysis";
 import { evaluate } from "@/lib/decision";
 import { canonicalHash, computeReceiptHash } from "@/lib/hash";
@@ -40,6 +41,10 @@ async function resolveUserId(req: Request): Promise<string | null> {
 const requestSchema = z.object({
   address: z.string().refine(isAddress, { message: "Not a valid EVM address" }),
   chainId: z.number().int().default(196), // X Layer mainnet default
+  paymentTxHash: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{64}$/)
+    .optional(),
 });
 
 export async function POST(req: Request) {
@@ -73,15 +78,47 @@ export async function POST(req: Request) {
   // never got their free-trial balance from the createUser event.
   await grantFreeTrialCreditsIfNeeded(userId);
   const hadCredit = await tryConsumeCredit(userId);
+
+  let paidVia: "credit" | "payment" = "credit";
+
   if (!hadCredit) {
-    return NextResponse.json(
-      {
-        code: "OUT_OF_CREDITS",
-        message:
-          "You've used all your free scan credits. Payment isn't wired up yet — check back soon.",
-      },
-      { status: 402 }
-    );
+    // Payment fallback (Module 10 §5) — only reached once credits are
+    // exhausted, matching "credits consumed before requesting wallet
+    // payment."
+    const { paymentTxHash } = parsed.data;
+
+    if (!paymentTxHash) {
+      let quote;
+      try {
+        quote = getPaymentQuote();
+      } catch {
+        return NextResponse.json(
+          {
+            code: "OUT_OF_CREDITS",
+            message:
+              "You've used all your free scan credits, and the payment gateway isn't configured yet.",
+          },
+          { status: 402 }
+        );
+      }
+      return NextResponse.json(
+        {
+          code: "PAYMENT_REQUIRED",
+          message: "Out of free credits. Send the quoted amount and resubmit with the transaction hash.",
+          payment: quote,
+        },
+        { status: 402 }
+      );
+    }
+
+    const verification = await verifyPayment(paymentTxHash as Hex, userId);
+    if (!verification.ok) {
+      return NextResponse.json(
+        { code: "PAYMENT_INVALID", message: verification.reason },
+        { status: 402 }
+      );
+    }
+    paidVia = "payment";
   }
 
   // Find-or-create the Contract row, deduplicated by (chainId, address) —
@@ -102,8 +139,14 @@ export async function POST(req: Request) {
   } catch (err) {
     // Genuine RPC/network failure — never fabricate a result. Refund the
     // credit since the user didn't get a real scan out of it (Module 10
-    // §19's audit-failure auto-refund principle, reduced).
-    await refundCredit(userId);
+    // §19's audit-failure auto-refund principle, reduced). Payment-based
+    // scans are NOT auto-refunded here — an on-chain refund is a real
+    // outbound transaction, not a balance decrement, and that flow isn't
+    // built yet (Module 10 §19's PaymentDisputes is the proper channel
+    // for this once it exists).
+    if (paidVia === "credit") {
+      await refundCredit(userId);
+    }
     await prisma.smartContractScan.update({
       where: { id: scan.id },
       data: {
@@ -257,6 +300,7 @@ export async function POST(req: Request) {
     chainId,
     verdict: decision.verdict,
     remainingCredits,
+    paidVia,
     // Prefer the AI narrative for display; the deterministic summary is
     // always included too, since it's the actual audit-trail text that
     // went into decisionHash — the two are allowed to read slightly
